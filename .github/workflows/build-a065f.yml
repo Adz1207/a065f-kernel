@@ -15,7 +15,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache cpio curl flex \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git kmod libelf-dev \
-            libssl-dev python2 python3 tar xz-utils zip
+            libssl-dev python2 python3 tar unzip xz-utils zip
 
       - name: Download & Extract Samsung A065F Source (AXG8 + AYA2)
         env:
@@ -23,6 +23,8 @@ jobs:
         run: |
           mkdir -p src_archives kernel_src
           gh release download a065f-src --repo "${{ github.repository }}" --dir src_archives
+          unzip -o src_archives/SM-A065F_14_Opensource.zip Kernel.tar.gz -d src_archives
+          unzip -o src_archives/SM-A065F_14_Opensource_A065FXXU3AYA2_*.zip A065FXXU3AYA2_kernel.tar.gz -d src_archives
           tar -xzf src_archives/Kernel.tar.gz -C kernel_src
           tar -xzf src_archives/A065FXXU3AYA2_kernel.tar.gz -C kernel_src --strip-components=1
           rm -rf src_archives
