@@ -1,0 +1,84 @@
+name: Build SM-A065F A065FXXU3AYA2 (KALLSYMS_ALL)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache cpio curl flex \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git kmod libelf-dev \
+            libssl-dev python2 python3 tar xz-utils zip
+
+      - name: Download & Extract Samsung A065F Source (AXG8 + AYA2)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p src_archives kernel_src
+          gh release download a065f-src --repo "${{ github.repository }}" --dir src_archives
+          tar -xzf src_archives/Kernel.tar.gz -C kernel_src
+          tar -xzf src_archives/A065FXXU3AYA2_kernel.tar.gz -C kernel_src --strip-components=1
+          rm -rf src_archives
+
+      - name: Download Official AOSP clang-r383902
+        run: |
+          mkdir -p $HOME/clang-r383902
+          curl -L "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902.tar.gz" -o clang.tar.gz
+          tar -xzf clang.tar.gz -C $HOME/clang-r383902
+          rm clang.tar.gz
+
+      - name: Configure a06_defconfig + KALLSYMS_ALL
+        run: |
+          cd kernel_src
+          export PATH="$HOME/clang-r383902/bin:$PATH"
+          export ANDROID_MAJOR_VERSION=r
+          export ARCH=arm64
+          make -C $(pwd) O=$(pwd)/out \
+            KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            a06_defconfig
+          ./scripts/config --file out/.config \
+            --enable DEBUG_KERNEL \
+            --enable KALLSYMS \
+            --enable KALLSYMS_ALL \
+            --enable OVERLAY_FS
+          make -C $(pwd) O=$(pwd)/out \
+            KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            olddefconfig
+          echo "=== Verifikasi Config ==="
+          grep -E "CONFIG_DEBUG_KERNEL|CONFIG_KALLSYMS|CONFIG_OVERLAY_FS" out/.config
+          grep -qx "CONFIG_KALLSYMS_ALL=y" out/.config || { echo "GAGAL: CONFIG_KALLSYMS_ALL tidak aktif!"; exit 1; }
+
+      - name: Compile Kernel (Image.gz)
+        run: |
+          cd kernel_src
+          export PATH="$HOME/clang-r383902/bin:$PATH"
+          export ANDROID_MAJOR_VERSION=r
+          export ARCH=arm64
+          make -j$(nproc) -C $(pwd) O=$(pwd)/out \
+            KCFLAGS=-w CONFIG_SECTION_MISMATCH_WARN_ONLY=y \
+            CC=clang \
+            LD=ld.lld \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz
+
+      - name: Upload Image.gz
+        uses: actions/upload-artifact@v4
+        with:
+          name: A065FXXU3AYA2-Image-gz-kallsyms
+          path: kernel_src/out/arch/arm64/boot/Image.gz
